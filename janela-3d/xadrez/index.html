@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Xadrez na Janela 3D</title>
+<meta name="claude:search" content="Jogo de xadrez 3D para celular em que a câmera frontal rastreia os olhos e a tela vira uma janela para um salão com o tabuleiro. A pessoa inclina a cabeça para ver as peças de outros ângulos e joga contra o aparelho ou com outra pessoa.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#4a0f1b">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&display=swap">
+<style>
+:root{--deep:#4a0f1b;--mint:#ffe9dc;--coral:#7fd6d0}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--deep);color:var(--mint);font:400 17px/1.4 "Josefin Sans",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+#gl{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+button{font-family:inherit;font-size:17px;font-weight:600;line-height:1;color:inherit;border:0;border-radius:14px;min-height:48px;padding:4px 18px 0;background:#7d2230;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.main{background:var(--coral);color:#0b2f2e}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="Tabuleiro de xadrez em 3D"></canvas>
+<video id="vid" playsinline muted autoplay style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none"></video>
+
+<style>
+#hud{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 12px) 14px 0;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+#hud>*{pointer-events:auto}
+#count{background:#4a0f1bd9;border-radius:14px;padding:13px 16px 9px;font-weight:700;line-height:1.3}
+#gear{background:#4a0f1bd9}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);width:max-content;max-width:88vw;background:#4a0f1be6;border-radius:14px;padding:13px 18px 9px;text-align:center;transition:opacity .3s;pointer-events:none}
+</style>
+<div id="hud" hidden>
+  <div id="count" role="status">Sua vez</div>
+  <button id="gear" aria-expanded="false">Ajustes</button>
+</div>
+<canvas id="prev" width="96" height="128" hidden style="position:fixed;left:14px;top:calc(env(safe-area-inset-top) + 72px);border-radius:12px;pointer-events:none"></canvas>
+<div id="toast" role="status" style="opacity:0"></div>
+
+<style>
+#intro{position:fixed;left:0;right:0;bottom:0;padding:26px 22px calc(env(safe-area-inset-bottom) + 22px);background:var(--deep);border-radius:26px 26px 0 0}
+#intro>div,#sheet>div{max-width:460px;margin:auto;display:grid;gap:12px}
+h1{font-size:38px;line-height:1.05;margin:0;font-weight:700}
+p{margin:0}
+small{font-size:14px;color:#f0bfae}
+</style>
+<section id="intro"><div>
+  <h1>Xadrez 3D</h1>
+  <p id="msg">Mova a cabeça para ver o tabuleiro de outros ângulos. Você joga com as brancas: toque numa peça e depois na casa.</p>
+  <button id="go" class="main">Ativar câmera</button>
+  <button id="finger">Testar com o dedo</button>
+  <small>A imagem da câmera é processada no aparelho e não é enviada nem gravada.</small>
+</div></section>
+
+<style>
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:52vh;overflow-y:auto;padding:20px 20px calc(env(safe-area-inset-bottom) + 18px);background:#4a0f1bf2;border-radius:24px 24px 0 0}
+label{display:grid;gap:4px}label b{display:flex;justify-content:space-between;font-weight:600}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--coral)}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1 1 auto;padding-inline:12px}
+[aria-pressed=true]{background:var(--mint);color:var(--deep)}
+</style>
+<section id="sheet" hidden><div>
+  <label><b>Intensidade <span id="gainV"></span></b><input id="gain" type="range" min="0.5" max="3" step="0.1"></label>
+  <label><b>Suavização <span id="smV"></span></b><input id="smooth" type="range" min="0" max="10" step="1"></label>
+  <label><b>Inclinação do tabuleiro <span id="tiltV"></span></b><input id="tilt" type="range" min="20" max="85" step="5"></label>
+  <div>Ponto de vista</div>
+  <div class="row" id="eyes"><button data-e="m">Os dois olhos</button><button data-e="l">Só o esquerdo</button><button data-e="r">Só o direito</button></div>
+  <small id="dist">Para calibrar: celular a 30 cm do rosto, olhe reto para o centro da tela e toque em Calibrar.</small>
+  <div class="row"><button id="cal">Calibrar</button><button id="showcam" aria-pressed="false">Ver câmera</button><button id="full">Tela cheia</button></div>
+  <div class="row"><button id="dark" aria-pressed="false">Modo escuro (a tela ilumina o rosto)</button></div>
+  <div class="row"><button id="bot" aria-pressed="true">Contra o celular</button><button id="again">Nova partida</button><button id="close" class="main">Fechar</button></div>
+</div></section>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/utils":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/BufferGeometryUtils.js","chess":"https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {mergeGeometries} from 'three/utils';
+import {Chess} from 'chess';
+
+/* ---------- Configuração ---------- */
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0';
+// Dentro do claude.ai o wasm e o modelo vêm de arquivos ao lado da página; em qualquer outro site, da CDN.
+const HOSTED = /claude/.test(location.hostname) || !!window.claude;
+const SRC = HOSTED
+  ? {js:'mp/vision_wasm_internal.js', wasm:'mp/vision_wasm_internal.wasm', model:'mp/face_landmarker.bin'}
+  : {js:MP+'/wasm/vision_wasm_internal.js', wasm:MP+'/wasm/vision_wasm_internal.wasm',
+     model:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'};
+const IPD = 63;            // distância média entre pupilas, em mm
+const LEAD = 0.045;        // previsão para compensar a latência da câmera, em s
+const Z0 = 330;            // distância padrão do rosto, em mm
+const PHONE = matchMedia('(pointer:coarse)').matches;
+const MM = PHONE ? 0.166 : 0.26;   // mm por px de CSS (aproximação)
+
+const $ = id => document.getElementById(id);
+const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
+const cfg = {gain:1.3, smooth:4, eye:'m', focal:0.74, bx:0, by:0, dark:false, tilt:50, bot:true};
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('janela3d') || '{}')); } catch {}
+const save = () => { try { localStorage.setItem('janela3d', JSON.stringify(cfg)); } catch {} };
+
+/* ---------- Cena: 1 unidade = 1 mm, a tela fica no plano z = 0 ---------- */
+const renderer = new THREE.WebGLRenderer({canvas:$('gl'), antialias:true, powerPreference:'high-performance'});
+renderer.toneMapping = THREE.LinearToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#4a0f1b');
+scene.fog = new THREE.Fog('#c23f38', 420, 1100);
+const cam = new THREE.PerspectiveCamera();
+cam.matrixAutoUpdate = true;
+scene.add(new THREE.HemisphereLight('#fff2ea', '#8a2a30', 1.7));
+const sun = new THREE.DirectionalLight('#fff1cf', 2.6);
+sun.castShadow = true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias = -0.002; sun.shadow.normalBias = 0.4;
+scene.add(sun, sun.target);
+
+let W=65, H=140, D=170, S=6, room=null, board=null, front=null, marks=null, lamps=[], anims=[];
+const std = (color, o={}) => new THREE.MeshStandardMaterial({color, roughness:.7, ...o});
+// modo escuro: a moldura vira luz branca para iluminar o rosto
+function glow(){ front.material.emissive.set(cfg.dark?'#ffffff':'#000000'); front.material.color.set(cfg.dark?'#ffffff':'#ffe3d3'); renderer.toneMappingExposure=cfg.dark?1.45:1; }
+
+function checker(a,b,line){
+  const c=document.createElement('canvas'); c.width=c.height=128; const g=c.getContext('2d');
+  for(let i=0;i<4;i++){const x=i%2,y=i>>1;g.fillStyle=(x+y)%2?b:a;g.fillRect(x*64,y*64,64,64);if(line){g.strokeStyle=line;g.lineWidth=3;g.strokeRect(x*64,y*64,64,64)}}
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=8; return t;
+}
+function wallWithArch(hw, y0, hh, thick){
+  const s=new THREE.Shape([[-W/2,-H/2],[W/2,-H/2],[W/2,H/2],[-W/2,H/2]].map(p=>new THREE.Vector2(...p)));
+  const ry=Math.min(hw/2,hh*.35), sp=y0+hh-ry, h=new THREE.Path();
+  h.moveTo(-hw/2,y0); h.lineTo(-hw/2,sp); h.absellipse(0,sp,hw/2,ry,Math.PI,0,true); h.lineTo(hw/2,y0); h.closePath(); s.holes.push(h);
+  return new THREE.ExtrudeGeometry(s,{depth:thick,bevelEnabled:false,curveSegments:28});
+}
+
+/* ---------- Peças: medidas em casas do tabuleiro ---------- */
+const FOOT=[[0,0],[.36,0],[.37,.05],[.35,.09],[.29,.12],[.3,.16],[.22,.2]];
+const lathe=p=>new THREE.LatheGeometry([...FOOT,...p].map(q=>new THREE.Vector2(...q)),28);
+const ball=(r,y,x=0,z=0)=>new THREE.SphereGeometry(r,18,12).translate(x,y,z);
+const box=(w,h,d,x,y,z,ry=0)=>new THREE.BoxGeometry(w,h,d).rotateY(ry).translate(x,y,z);
+const ringOf=(n,f)=>Array.from({length:n},(_,i)=>f(i/n*Math.PI*2));
+function horse(){
+  const s=new THREE.Shape(); s.moveTo(-.2,0); s.bezierCurveTo(-.3,.3,-.26,.62,-.02,.78); s.lineTo(.0,.92); s.lineTo(.08,.8);
+  s.bezierCurveTo(.2,.74,.28,.6,.36,.46); s.bezierCurveTo(.38,.38,.3,.32,.24,.36); s.bezierCurveTo(.16,.42,.1,.42,.05,.4); s.bezierCurveTo(.1,.28,.2,.18,.2,0); s.closePath();
+  return new THREE.ExtrudeGeometry(s,{depth:.14,bevelEnabled:true,bevelThickness:.05,bevelSize:.04,bevelSegments:3,curveSegments:10}).translate(0,.18,-.07).rotateY(Math.PI/2);
+}
+const PARTS={
+  p:()=>[lathe([[.13,.3],[.1,.48],[.19,.52],[.18,.56],[0,.6]]),ball(.17,.7)],
+  r:()=>[lathe([[.19,.3],[.16,.62],[.25,.7],[.26,.84],[0,.84]]),...ringOf(6,a=>box(.13,.12,.08,Math.sin(a)*.21,.89,Math.cos(a)*.21,a))],
+  n:()=>[lathe([[.2,.22],[0,.22]]),horse()],
+  b:()=>[lathe([[.13,.35],[.1,.68],[.2,.73],[.19,.77],[.1,.8],[.18,.94],[.15,1.06],[.05,1.18],[0,1.19]]),ball(.055,1.22)],
+  q:()=>[lathe([[.15,.38],[.11,.86],[.22,.92],[.21,.96],[.12,1],[.18,1.2],[.25,1.32],[.18,1.3],[0,1.36]]),ball(.075,1.42),...ringOf(8,a=>ball(.045,1.34,Math.sin(a)*.23,Math.cos(a)*.23))],
+  k:()=>[lathe([[.16,.4],[.12,.94],[.24,1],[.23,1.05],[.13,1.09],[.21,1.34],[.18,1.4],[0,1.45]]),box(.08,.3,.08,0,1.58,0),box(.22,.08,.08,0,1.6,0)]
+};
+const GEO={};
+for(const k in PARTS){ const g=PARTS[k]().map(x=>{const n=x.index?x.toNonIndexed():x;n.deleteAttribute('uv');n.clearGroups();return n}); GEO[k]=mergeGeometries(g); GEO[k].userData.keep=true; }
+const PM={w:std('#fff1df',{roughness:.38}),b:std('#3a1733',{roughness:.3})};
+const pieces=new Map(); // casa -> mesh
+const xz=sq=>[(sq.charCodeAt(0)-97-3.5)*S,(4.5-+sq[1])*S];
+function put(sq,type,color){ const k=new THREE.Mesh(GEO[type],PM[color]),[x,z]=xz(sq); k.scale.setScalar(S*.98); k.position.set(x,0,z);
+  k.rotation.y=(color==='b'?0:Math.PI)+(type==='n'?.75:0); k.castShadow=k.receiveShadow=true; k.userData={sq,color}; board.add(k); pieces.set(sq,k); return k; }
+function setup(){ for(const k of pieces.values())board.remove(k); for(const a of anims)if(a.dead)board.remove(a.k); anims=[]; pieces.clear();
+  for(const row of game.board())for(const c of row)if(c)put(c.square,c.type,c.color); paint(); }
+
+function tilt(){ // borda da frente do tabuleiro sempre encostada no vidro
+  const t=cfg.tilt*Math.PI/180, r=4.3*S; board.rotation.x=t; board.position.set(0,-.1*H,1-r*Math.cos(t)); }
+
+function build(){
+  if(room){ scene.remove(room); room.traverse(o=>{if(!o.geometry?.userData.keep){o.geometry?.dispose();if(o.material){o.material.map?.dispose();o.material.dispose()}}}); pieces.clear(); anims=[]; }
+  W=innerWidth*MM; H=innerHeight*MM; const m=Math.min(W,H); D=2.2*m+30; S=Math.min(.86*W,.86*H)/8.6;
+  room=new THREE.Group(); scene.add(room); lamps=[];
+  const add=(geo,mat,x=0,y=0,z=0,cast=false,to=room)=>{const k=new THREE.Mesh(geo,mat);k.position.set(x,y,z);k.receiveShadow=true;k.castShadow=cast;to.add(k);return k};
+  const q=m/5, plane=(w,h,map,rx,ry,x,y,z)=>{map.repeat.set(Math.round(w/q)/2,Math.round(h/q)/2);const k=add(new THREE.PlaneGeometry(w,h),std('#fff',{map}),x,y,z);k.rotation.set(rx,ry,0);return k};
+  plane(W,D,checker('#ffe3d3','#8f1f2c'),-Math.PI/2,0,0,-H/2,-D/2);
+  plane(W,D,checker('#a32b2f','#a32b2f','#7d1b26'),Math.PI/2,0,0,H/2,-D/2).material.emissive.set('#4a1018');
+  plane(D,H,checker('#d9483b','#d9483b','#b5332f'),0,Math.PI/2,-W/2,0,-D/2);
+  plane(D,H,checker('#d9483b','#d9483b','#b5332f'),0,-Math.PI/2,W/2,0,-D/2);
+
+  // fundo: janela em arco com céu, colinas e sol em profundidades diferentes
+  add(wallWithArch(.62*W,-.02*H,.42*H,4),std('#ffe3d3'),0,0,-D-4);
+  const far=(geo,c,x,y,z)=>add(geo,new THREE.MeshBasicMaterial({color:c,fog:false}),x,y,z);
+  far(new THREE.PlaneGeometry(W*5,H*4),'#a9e0ea',0,0,-D-260);
+  far(new THREE.CircleGeometry(m*.24,48),'#fff8dd',m*.12,.33*H,-D-230);
+  far(new THREE.CircleGeometry(W*1.1,64),'#5fb7b0',-W*.8,.12*H-W*1.1,-D-170);
+  far(new THREE.CircleGeometry(W*.9,64),'#2f8f8c',W*.5,.07*H-W*.9,-D-90);
+
+  // arco do meio e moldura junto ao vidro
+  add(wallWithArch(.8*W,-H/2+.01,H-Math.max(.07*H,8),4),std('#ffe3d3'),0,0,-.66*D-4,true);
+  front=add(wallWithArch(.94*W,-H/2+.01,H-Math.max(.035*H,4),2.5),std('#ffe3d3'),0,0,-2.5); glow();
+
+  // luminárias penduradas em profundidades diferentes
+  for(const [x,y,z,r,c] of [[-.27*W,.25*H,-.12*D,.075*m,'#ffd9a0'],[.24*W,.33*H,-.36*D,.09*m,'#fff1df'],[-.08*W,.3*H,-.82*D,.08*m,'#ffd9a0']]){
+    const g=new THREE.Group(); g.position.set(x,H/2,z); const L=H/2-y; room.add(g); lamps.push(g);
+    add(new THREE.CylinderGeometry(.25,.25,L,6),std('#5a1420'),0,-L/2,0,true,g);
+    add(new THREE.SphereGeometry(r,28,20),std(c,{emissive:c,emissiveIntensity:.35,roughness:.4}),0,-L,0,true,g);
+    add(new THREE.CylinderGeometry(r*.35,r*.5,r*.5,20),std('#5a1420'),0,-L+r*1.05,0,true,g);
+  }
+
+  // tabuleiro
+  board=new THREE.Group(); room.add(board); tilt();
+  const wood=std('#5a1420',{roughness:.5});
+  add(new THREE.BoxGeometry(8.6*S,S*.5,8.6*S),wood,0,-S*.27,0,true,board);
+  const map=checker('#ffe9d6','#b8433c'); map.repeat.set(4,4);
+  add(new THREE.PlaneGeometry(8*S,8*S),std('#fff',{map,roughness:.45}),0,0,0,false,board).rotation.x=-Math.PI/2;
+  const py=board.position.y, pz=board.position.z; add(new THREE.CylinderGeometry(m*.05,m*.09,H/2+py,28),std('#ffe3d3'),0,(-H/2+py)/2-S*.6,pz-S,true);
+  marks=new THREE.Group(); board.add(marks);
+
+  sun.position.set(-W*.8,H*.75,170); sun.target.position.set(0,-H*.1,-D*.2);
+  const c=sun.shadow.camera, e=Math.max(W,H)*.62; c.left=c.bottom=-e; c.right=c.top=e; c.near=1; c.far=700; c.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight,false);
+  setup();
+}
+
+/* ---------- Partida ---------- */
+const game=new Chess(); let sel=null, legal=[], last=null, thinking=null;
+try{ const f=localStorage.getItem('janela3d-xadrez'); if(f)game.load(f); }catch{}
+function paint(){
+  for(const c of [...marks.children]){marks.remove(c);c.geometry.dispose();c.material.dispose()}
+  const flat=(sq,geo,color,op)=>{const [x,z]=xz(sq),k=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color,transparent:true,opacity:op,depthWrite:false}));k.rotation.x=-Math.PI/2;k.position.set(x,.06,z);marks.add(k)};
+  if(last)for(const s of last)flat(s,new THREE.PlaneGeometry(S,S),'#2f8f8c',.55);
+  if(sel)flat(sel,new THREE.PlaneGeometry(S,S),'#1fb8ad',.95);
+  for(const m of legal)flat(m.to,m.captured?new THREE.RingGeometry(S*.38,S*.48,28):new THREE.CircleGeometry(S*.17,20),'#0f8f88',.95);
+  $('count').textContent=status();
+}
+function status(){
+  const w=game.turn()==='w';
+  if(game.isCheckmate()) return w?(cfg.bot?'Xeque-mate: você perdeu':'Xeque-mate: pretas vencem'):(cfg.bot?'Xeque-mate: você venceu':'Xeque-mate: brancas vencem');
+  if(game.isDraw()) return 'Empate';
+  return (cfg.bot?(w?'Sua vez':'Pensando'):(w?'Vez das brancas':'Vez das pretas'))+(game.inCheck()?', xeque':'');
+}
+function slide(k,sq){const [x,z]=xz(sq);k.userData.sq=sq;anims.push({k,t:0,from:k.position.clone(),to:new THREE.Vector3(x,0,z)})}
+function doMove(o){
+  const m=game.move(o), k=pieces.get(m.from); pieces.delete(m.from);
+  const cap=m.isEnPassant()?m.to[0]+m.from[1]:m.to, dead=pieces.get(cap);
+  if(dead){pieces.delete(cap);anims.push({k:dead,t:0,dead:true,from:dead.position.clone()})}
+  pieces.set(m.to,k); slide(k,m.to);
+  if(m.promotion)k.geometry=GEO[m.promotion];
+  if(m.isKingsideCastle()||m.isQueensideCastle()){const r=m.from[1],a=(m.isKingsideCastle()?'h':'a')+r,b=(m.isKingsideCastle()?'f':'d')+r,t=pieces.get(a);pieces.delete(a);pieces.set(b,t);slide(t,b)}
+  last=[m.from,m.to]; sel=null; legal=[]; paint(); navigator.vibrate?.(15);
+  try{localStorage.setItem('janela3d-xadrez',game.fen())}catch{}
+  if(cfg.bot&&game.turn()==='b'&&!game.isGameOver())think();
+}
+function restart(){ thinking=null; game.reset(); sel=null; legal=[]; last=null; setup(); try{localStorage.removeItem('janela3d-xadrez')}catch{} }
+
+// adversário: busca curta, um lance por quadro para não travar o rastreamento
+const VAL={p:100,n:320,b:330,r:500,q:900,k:0};
+function score(g){ let s=0; for(const row of g.board())for(const c of row)if(c){
+  const f=c.square.charCodeAt(0)-97,r=+c.square[1]-1,mid=3.5-Math.max(Math.abs(f-3.5),Math.abs(r-3.5));
+  let v=VAL[c.type]+(c.type==='k'?-mid*8:c.type==='p'?(c.color==='w'?r:7-r)*5+mid*6:c.type==='q'?mid*2:mid*9); s+=c.color===g.turn()?v:-v } return s }
+function search(g,d,a,b){
+  if(!d)return score(g);
+  const ms=g._moves(); if(!ms.length)return g.inCheck()?-99999-d:0;
+  ms.sort((x,y)=>(VAL[y.captured]||0)-(VAL[x.captured]||0));
+  for(const m of ms){g._makeMove(m);const v=-search(g,d-1,-b,-a);g._undoMove();if(v>=b)return b;if(v>a)a=v} return a;
+}
+function think(){ const g=new Chess(game.fen()); thinking={g,ms:g.moves({verbose:true}),i:0,best:-1e9,pick:null,t0:performance.now()} }
+function ponder(){
+  const T=thinking; if(!T)return;
+  if(T.i<T.ms.length){const t=performance.now(); do{const m=T.ms[T.i++];T.g.move({from:m.from,to:m.to,promotion:m.promotion});const v=-search(T.g,1,-1e9,1e9-0)+Math.random()*12;T.g.undo();if(v>T.best){T.best=v;T.pick=m}}while(T.i<T.ms.length&&performance.now()-t<6)}
+  else if(performance.now()-T.t0>900){thinking=null;const m=T.pick;doMove({from:m.from,to:m.to,promotion:m.promotion})}
+}
+
+/* ---------- Projeção off-axis: o coração do efeito ---------- */
+const eye = new THREE.Vector3(0,0,Z0);
+function aim() {
+  const n=8, f=1600, k=n/eye.z;
+  cam.position.copy(eye);                         // a câmera vai para o olho, sem girar
+  cam.projectionMatrix.makePerspective((-W/2-eye.x)*k,(W/2-eye.x)*k,(H/2-eye.y)*k,(-H/2-eye.y)*k,n,f);
+  cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+  cam.updateMatrixWorld();
+}
+
+/* ---------- Rastreamento ---------- */
+class OneEuro { // filtro: firme parado, rápido em movimento
+  constructor(min,beta){this.min=min;this.beta=beta;this.x=null;this.dx=0}
+  step(v,dt,scale){
+    if(this.x===null){this.x=v;return v}
+    const a=c=>1/(1+1/(2*Math.PI*c*dt));
+    this.dx+=a(1.5)*((v-this.x)/dt-this.dx);
+    this.x+=a(this.min*scale+this.beta*Math.abs(this.dx))*(v-this.x); return this.x;
+  }
+}
+const filt=[new OneEuro(1.6,.02),new OneEuro(1.6,.02),new OneEuro(.7,.008)];
+const tgt=[0,0,Z0]; let mode='auto', lastSeen=0, lastDet=0, lastVT=-1, startT=0, lm=null, delegate='GPU', modelBuf=null, vision=null, fset=null, busy=false, raw=null, everSeen=false;
+const vid=$('vid');
+
+function measure(L) {
+  const w=vid.videoWidth, h=vid.videoHeight, a=L[468], b=L[473]; // íris direita e esquerda da pessoa
+  const px=Math.hypot((a.x-b.x)*w,(a.y-b.y)*h,(a.z-b.z)*w);
+  const e=cfg.eye==='r'?a:cfg.eye==='l'?b:{x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+  const f=cfg.focal*Math.max(w,h), z=f*IPD/px;
+  const tx=-(e.x-.5)*w/f, ty=-(e.y-.5)*h/f;
+  // a lente fica na borda do aparelho, não no centro da tela
+  const ang=screen.orientation?.angle ?? 0;
+  const ox=PHONE?(ang===90?-W/2:ang===270?W/2:0):0, oy=(!PHONE||ang===0)?H/2:ang===180?-H/2:0;
+  raw={px,max:Math.max(w,h),tx:tx+ox/z,ty:ty+oy/z,z,a,b};
+  return [(raw.tx-cfg.bx)*z,(raw.ty-cfg.by)*z,z];
+}
+function detect(now) {
+  if(!lm||busy||vid.readyState<2||vid.currentTime===lastVT) return;
+  lastVT=vid.currentTime;
+  let L; try{ L=lm.detectForVideo(vid,now).faceLandmarks?.[0]; }catch(e){ console.warn(e); }
+  if(L){
+    everSeen=true;
+    if(now-lastSeen>600) filt.forEach(f=>{f.x=null;f.dx=0});
+    const dt=clamp((now-lastDet)/1000,.008,.2), m=measure(L), sc=Math.pow(2,(4-cfg.smooth)/2);
+    for(let i=0;i<3;i++) tgt[i]=filt[i].step(m[i],dt,sc);
+    lastSeen=lastDet=now;
+  } else if(!everSeen && delegate==='GPU' && now-startT>5000){ delegate='CPU'; busy=true; load().finally(()=>{busy=false;startT=performance.now()}); }
+  if(!$('prev').hidden) preview(L);
+}
+function preview(L){
+  const c=$('prev'), g=c.getContext('2d'), w=vid.videoWidth, h=vid.videoHeight;
+  c.width=w>h?128:96; c.height=c.width*h/w; g.save(); g.translate(c.width,0); g.scale(-1,1); g.drawImage(vid,0,0,c.width,c.height);
+  if(L){g.fillStyle='#ff6a4d';for(const i of [468,473]){g.beginPath();g.arc(L[i].x*c.width,L[i].y*c.height,3,0,7);g.fill()}} g.restore();
+}
+async function load(){
+  const make=()=>vision.FaceLandmarker.createFromOptions(fset,{baseOptions:{modelAssetBuffer:modelBuf.slice(),delegate},runningMode:'VIDEO',numFaces:1});
+  if(!vision){
+    const [v,b]=await Promise.all([import(MP+'/vision_bundle.mjs'),fetch(SRC.model).then(r=>{if(!r.ok)throw Error('modelo '+r.status);return r.arrayBuffer()})]);
+    vision=v; modelBuf=new Uint8Array(b);
+    const abs=u=>new URL(u,location.href).href;
+    fset={wasmLoaderPath:abs(SRC.js),wasmBinaryPath:abs(SRC.wasm)};
+  }
+  const old=lm; lm=null; try{old?.close()}catch{}
+  try{ lm=await make(); }catch(e){ if(delegate==='CPU') throw e; delegate='CPU'; lm=await make(); }
+}
+async function startCam(){
+  const b=$('go'); b.disabled=true;
+  let stream;
+  try{
+    if(!navigator.mediaDevices?.getUserMedia) throw Object.assign(Error(),{name:'Insecure'});
+    b.textContent='Permita o uso da câmera';
+    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:cfg.dark?20:60}}});
+    vid.srcObject=stream; await vid.play();
+    b.textContent='Carregando o rastreador (cerca de 18 MB)';
+    await load();
+    startT=lastSeen=performance.now(); play('cam'); say('Mova a cabeça devagar para os lados');
+    navigator.wakeLock?.request('screen').catch(()=>{});
+  }catch(e){
+    console.warn(e); stream?.getTracks().forEach(t=>t.stop());
+    $('msg').textContent = e.name==='Insecure' ? 'A câmera só funciona em página com HTTPS. Publique o arquivo no GitHub Pages e abra por lá, ou teste com o dedo.'
+      : e.name==='NotAllowedError' ? 'A câmera não foi liberada. Abra o link direto no Safari ou no Chrome (não dentro de outro app) e permita a câmera nos ajustes do site.'
+      : e.name==='NotFoundError' ? 'Não encontrei uma câmera neste aparelho. Dá para testar com o dedo.'
+      : 'O rastreador não carregou. Confira a conexão e tente de novo. ('+String(e.message||e.name||e).slice(0,120)+')';
+    b.disabled=false; b.textContent='Tentar de novo';
+  }
+}
+
+/* ---------- Interface e toque ---------- */
+let toastT; const say=(t,ms=3200)=>{const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>e.style.opacity=0,ms)};
+function play(m){mode=m;$('intro').hidden=true;$('hud').hidden=false}
+$('go').onclick=startCam;
+$('finger').onclick=()=>{play('touch');tgt[0]=tgt[1]=0;tgt[2]=Z0;say('Arraste para mover o ponto de vista')};
+const sheet=o=>{$('sheet').hidden=!o;$('gear').setAttribute('aria-expanded',o)};
+$('gear').onclick=()=>sheet($('sheet').hidden); $('close').onclick=()=>sheet(false);
+const sync=()=>{$('gain').value=cfg.gain;$('smooth').value=cfg.smooth;$('gainV').textContent=(+cfg.gain).toFixed(1).replace('.',',')+'×';$('smV').textContent=cfg.smooth;
+  for(const b of $('eyes').children)b.setAttribute('aria-pressed',b.dataset.e===cfg.eye);$('dark').setAttribute('aria-pressed',cfg.dark);$('tilt').value=cfg.tilt;$('tiltV').textContent=cfg.tilt+'°';$('bot').setAttribute('aria-pressed',cfg.bot)};
+$('tilt').oninput=e=>{cfg.tilt=+e.target.value;sync();save();tilt()};
+$('bot').onclick=()=>{cfg.bot=!cfg.bot;thinking=null;sync();save();paint();say(cfg.bot?'O celular joga com as pretas':'Dois jogadores no mesmo celular');if(cfg.bot&&game.turn()==='b'&&!game.isGameOver())think()};
+$('gain').oninput=e=>{cfg.gain=+e.target.value;sync();save()};
+$('smooth').oninput=e=>{cfg.smooth=+e.target.value;sync();save()};
+$('eyes').onclick=e=>{const v=e.target.dataset.e;if(v){cfg.eye=v;sync();save();if(v!=='m')say('Feche o outro olho: a profundidade fica bem mais forte')}};
+$('cal').onclick=()=>{
+  if(mode!=='cam'||!raw||performance.now()-lastSeen>800) return say('Ative a câmera e deixe o rosto visível para calibrar');
+  const old=cfg.focal; cfg.focal=clamp(300*raw.px/IPD/raw.max,.4,1.6);
+  // refaz os ângulos com a nova distância e zera o centro
+  const r=old/cfg.focal, L=[]; L[468]=raw.a; L[473]=raw.b; measure(L); cfg.bx=raw.tx; cfg.by=raw.ty;
+  filt.forEach(f=>f.x=null); save(); say('Calibrado');
+};
+// menos quadros por segundo deixam a câmera expor por mais tempo e enxergar melhor no escuro
+const rate=()=>vid.srcObject?.getVideoTracks()[0]?.applyConstraints({width:{ideal:640},height:{ideal:480},frameRate:{ideal:cfg.dark?20:60}}).catch(()=>{});
+$('dark').onclick=()=>{cfg.dark=!cfg.dark;sync();save();glow();rate();if(cfg.dark)say('Coloque o brilho do celular no máximo')};
+$('showcam').onclick=e=>{const p=$('prev');p.hidden=mode!=='cam'||!p.hidden;e.target.setAttribute('aria-pressed',!p.hidden)};
+if(!document.documentElement.requestFullscreen) $('full').hidden=true;
+$('full').onclick=()=>{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{})};
+$('again').onclick=()=>{restart();sheet(false)};
+
+const ray=new THREE.Raycaster(), tmp=new THREE.Vector3();
+function pick(cx,cy){ // raio do olho até o ponto tocado no vidro
+  tmp.set((cx/innerWidth-.5)*W,(.5-cy/innerHeight)*H,0).sub(eye).normalize(); ray.set(eye,tmp); ray.far=3000; board.updateMatrixWorld(true);
+  const hit=ray.intersectObjects([...pieces.values()],false)[0]?.object.userData.sq||null;
+  const inv=board.matrixWorld.clone().invert(), o=eye.clone().applyMatrix4(inv), d=ray.ray.direction.clone().transformDirection(inv), t=-o.y/d.y;
+  const f=Math.floor((o.x+d.x*t)/S+4), r=Math.floor(4-(o.z+d.z*t)/S);
+  return [hit, t>0&&f>=0&&f<8&&r>=0&&r<8 ? 'abcdefgh'[f]+(r+1) : null];
+}
+function tap(cx,cy){
+  if(thinking||game.isGameOver()||(cfg.bot&&game.turn()==='b'))return;
+  const at=pick(cx,cy);
+  for(const q of at){const m=q&&legal.find(m=>m.to===q);if(m)return doMove({from:sel,to:q,promotion:'q'})}
+  const own=at.find(q=>q&&pieces.get(q)?.userData.color===game.turn());
+  sel=own&&own!==sel?own:null; legal=sel?game.moves({square:sel,verbose:true}):[];
+  if(sel&&!legal.length)say('Essa peça não tem lance agora',1500); paint();
+}
+let drag=null;
+$('gl').onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,tx:tgt[0],ty:tgt[1],m:0};$('gl').setPointerCapture(e.pointerId)};
+$('gl').onpointermove=e=>{ if(!drag)return; const dx=e.clientX-drag.x,dy=e.clientY-drag.y; drag.m=Math.max(drag.m,Math.hypot(dx,dy));
+  if(mode==='touch'){tgt[0]=clamp(drag.tx+dx*.9,-190,190);tgt[1]=clamp(drag.ty-dy*.9,-190,190)} };
+$('gl').onpointercancel=()=>drag=null;
+$('gl').onpointerup=e=>{
+  const d=drag; drag=null; if(!d||d.m>14||mode==='auto')return;
+  tap(e.clientX,e.clientY);
+};
+let rz; addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(build,120)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mode==='cam'){vid.play().catch(()=>{});navigator.wakeLock?.request('screen').catch(()=>{})}});
+
+/* ---------- Laço ---------- */
+let prevT=performance.now(), warnT=0;
+function world(t,dt){
+  lamps.forEach((g,i)=>{g.rotation.z=Math.sin(t*.9+i*2)*.035;g.rotation.x=Math.sin(t*.7+i)*.03});
+  for(const a of anims){ a.t+=dt/(a.dead?.45:.38); const u=Math.min(1,a.t), e=u*u*(3-2*u);
+    if(a.dead){a.k.position.y=e*S*3;a.k.scale.setScalar(S*.98*(1-e)+.001);a.k.rotation.y+=dt*8;if(u===1)board.remove(a.k)}
+    else{a.k.position.lerpVectors(a.from,a.to,e);a.k.position.y=Math.sin(Math.PI*u)*S*1.1} }
+  anims=anims.filter(a=>a.t<1); ponder();
+}
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.05,(now-prevT)/1000), t=now/1000; prevT=now;
+  if(mode==='cam'){ detect(performance.now()); if(now-lastSeen>1800&&now-warnT>5000){warnT=now;say('Não estou vendo seu rosto. Tente mais luz, ou ligue o Modo escuro em Ajustes.')} }
+  if(mode==='auto'){tgt[0]=Math.sin(t*.7)*85;tgt[1]=Math.sin(t*.45)*45-55;tgt[2]=Z0}
+  const ahead=mode==='cam'?clamp((now-lastDet)/1000+LEAD,0,.1)*(now-lastDet<150?1:0):0, k=1-Math.exp(-dt*(mode==='cam'?32:12));
+  const z=clamp(tgt[2]+filt[2].dx*ahead*.3,120,900), g=mode==='cam'?cfg.gain:1, lim=z*1.3;
+  eye.x+=(clamp((tgt[0]+(ahead&&filt[0].dx*ahead))*g,-lim,lim)-eye.x)*k;
+  eye.y+=(clamp((tgt[1]+(ahead&&filt[1].dx*ahead))*g,-lim,lim)-eye.y)*k;
+  eye.z+=(z-eye.z)*k;
+  world(t,dt); aim(); renderer.render(scene,cam);
+}
+sync(); build(); if(cfg.bot&&game.turn()==='b'&&!game.isGameOver())think(); requestAnimationFrame(frame);
+window.janela={THREE,eye,tgt,cfg,game,pieces,xz,get board(){return board},get S(){return S},get mode(){return mode},get raw(){return raw}}; // para depurar no console
+</script>
+</body>
+</html>
