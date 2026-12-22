@@ -30,7 +30,8 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #flash{position:fixed;inset:0;background:#ff5a2a;opacity:0;pointer-events:none}
 .full{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;padding:28px;text-align:center;background:#1a2280eb}.full h2{font-size:34px;line-height:1.08;margin:0}.full p{max-width:340px}
 #dot{position:fixed;width:44px;height:44px;margin:-22px;border-radius:50%;background:#ff4d8d;box-shadow:0 0 0 100vmax #1a2280;display:grid;place-items:center;transition:left .35s,top .35s}#dot::after{content:"";width:10px;height:10px;border-radius:50%;background:#fff}#dot::before{content:"";position:absolute;inset:-14px;border-radius:50%;border:4px solid #ffd23f;transform:scale(1.5);opacity:0}#dot.go::before{opacity:1;transform:scale(.75);transition:transform .7s linear}
-#halo{position:fixed;left:-30px;top:-30px;width:60px;height:60px;border-radius:50%;background:#ffffff40;border:2px solid #ffffff90;pointer-events:none}
+#halo{position:fixed;left:-30px;top:-30px;width:60px;height:60px;border-radius:50%;border:4px solid #fff;box-shadow:0 0 0 3px #1a2280,inset 0 0 0 3px #1a2280;pointer-events:none}#halo::after{content:"";position:absolute;inset:0;margin:auto;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #1a2280}
+.mark{position:fixed;width:18px;height:18px;margin:-9px;border-radius:50%;background:#15162e;border:4px solid #fff;pointer-events:none}
 #gear{background:#1a2280d9}
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);width:max-content;max-width:88vw;background:#1a2280e6;border-radius:14px;padding:13px 18px 9px;text-align:center;transition:opacity .3s;pointer-events:none}
 </style>
@@ -53,7 +54,7 @@ small{font-size:14px;color:#c5cdff}
 <section id="over" class="full" hidden><h2>Fim da rodada</h2><p id="final"></p><button id="retry" class="main">Jogar de novo</button><button id="recal">Calibrar de novo</button></section>
 <section id="intro"><div>
   <h1>Mira no Olhar</h1>
-  <p id="msg">Olhe para o alvo e pisque para atirar. Só não pisque olhando para a bomba.</p>
+  <p id="msg">Leve a mira até o alvo com o olhar e pisque para atirar. Só não pisque olhando para a bomba.</p>
   <button id="go" class="main">Jogar com os olhos</button>
   <button id="finger">Jogar com o dedo</button>
   <small>A imagem da câmera é processada no aparelho e não é enviada nem gravada.</small>
@@ -71,7 +72,7 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--coral)}
   <small id="dist">Se a mira ficar deslocada, calibre de novo. Se mudar a posição do celular, também.</small>
   <div class="row"><button id="cal">Calibrar o olhar</button><button id="showcam" aria-pressed="false">Ver câmera</button><button id="full">Tela cheia</button></div>
   <div class="row"><button id="dark" aria-pressed="false">Modo escuro (a tela ilumina o rosto)</button></div>
-  <div class="row"><button id="halob" aria-pressed="false">Ver o olhar</button><button id="sound" aria-pressed="true">Som</button><button id="again">Recomeçar</button><button id="close" class="main">Fechar</button></div>
+  <div class="row"><button id="halob" aria-pressed="true">Mostrar mira</button><button id="sound" aria-pressed="true">Som</button><button id="again">Recomeçar</button><button id="close" class="main">Fechar</button></div>
 </div></section>
 
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"}}</script>
@@ -94,7 +95,7 @@ const MM = PHONE ? 0.166 : 0.26;   // mm por px de CSS (aproximação)
 
 const $ = id => document.getElementById(id);
 const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
-const cfg = {gain:0.7, smooth:4, eye:'m', focal:0.74, bx:0, by:0, dark:false, sound:true, halo:false};
+const cfg = {gain:0.7, smooth:4, eye:'m', focal:0.74, bx:0, by:0, dark:false, sound:true, mira:true};
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('janela3d-olhar-cfg') || '{}')); } catch {}
 const save = () => { try { localStorage.setItem('janela3d-olhar-cfg', JSON.stringify(cfg)); } catch {} };
 
@@ -113,7 +114,7 @@ const sun = new THREE.DirectionalLight('#fff1cf', 2.6);
 sun.castShadow = true; sun.shadow.mapSize.set(1024,1024); sun.shadow.bias = -0.002; sun.shadow.normalBias = 0.4;
 scene.add(sun, sun.target);
 
-let W=65, H=140, D=170, room=null, front=null, slots=[], targets=[], shards=null, lockRing=null, bulbs=[], neutral={x:0,y:0};
+let W=65, H=140, D=170, room=null, front=null, slots=[], targets=[], shards=null, bulbs=[], neutral={x:0,y:0};
 const std=(color,o={})=>new THREE.MeshStandardMaterial({color,roughness:.65,...o}), rnd=(a,b)=>a+Math.random()*(b-a), pickOne=a=>a[Math.random()*a.length|0], tmp=new THREE.Vector3();
 function glow(){ front.traverse(o=>{if(o.userData.lit){o.material.emissive.set(cfg.dark?'#ffffff':'#000000')}}); renderer.toneMappingExposure=cfg.dark?1.4:1; }
 
@@ -146,7 +147,7 @@ function build(){
   const b=add(new THREE.BoxGeometry(W,.05*H,5),std('#ffffff'),0,-H/2+.02*H,-2,front);b.userData.lit=true;
   for(let i=0;i<=8;i++){const u=i/8*2-1,k=add(new THREE.SphereGeometry(m*.02,14,10),std('#fff2b0',{emissive:'#ffcf4a'}),u*W*.44,H*.37-(1-u*u)*.035*H,-14,room,false);bulbs.push(k)}
   glow();
-  lockRing=add(new THREE.TorusGeometry(1,.07,8,48),new THREE.MeshBasicMaterial({color:'#ffffff'}),0,0,0,room,false);lockRing.visible=false;
+
   shards=new THREE.InstancedMesh(new THREE.TetrahedronGeometry(m*.028),new THREE.MeshBasicMaterial(),160);shards.frustumCulled=false;room.add(shards);shards.userData.list=Array.from({length:160},(_,i)=>{shards.setColorAt(i,new THREE.Color(pickOne(['#ffffff','#ff4d8d','#ffd23f','#5fe0c0'])));return{t:0,p:new THREE.Vector3(),v:new THREE.Vector3(),s:1}});
   sun.position.set(-W*.6,H*.6,220);sun.target.position.set(0,-H*.05,-D*.5);const c=sun.shadow.camera,e=Math.max(W,H)*.75;c.left=c.bottom=-e;c.right=c.top=e;c.near=1;c.far=800;c.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight,false);
@@ -195,7 +196,9 @@ function onFace(sig,now){
 }
 // a pálpebra distorce a leitura: usa o olhar de um instante antes da piscada
 function look(now,skip=0,span=260){const a=gaze.hist.filter(h=>now-h.t>=skip&&now-h.t<=skip+span);const b=a.length?a:gaze.hist.slice(-4);if(b.length){gaze.x=median(b.map(h=>h.x));gaze.y=median(b.map(h=>h.y))}return [gaze.x,gaze.y]}
-function nearest([x,y],free){let best=null,bd=free?1e9:2.6;for(const t of targets){if(t.hit||t.t<.18||t.leaving)continue;const [a,b]=onScreen(t),d=Math.hypot((a-x)/gaze.ex,(b-y)/gaze.ey)-(t===st.lock?.35:0);if(d<bd){bd=d;best=t}}return best}
+// sem assistência: só acerta se o ponto cair dentro do desenho do alvo; se houver dois, vale o da frente
+function under([x,y]){let best=null;for(const t of targets){if(t.hit)continue;const [a,b]=onScreen(t),z=t.g.position.z,R=t.s.r*(t.type==='bomba'?.8:1)*eye.z/(eye.z-z);if(Math.hypot(a-x,b-y)<=R&&(!best||z>best.g.position.z))best=t}return best}
+let aims=[]; // mira mostrada na tela nos últimos instantes
 
 /* ---------- Calibração ---------- */
 const cal={on:false};
@@ -225,29 +228,29 @@ function endCal(){
   sx=Math.sqrt(sx/k);sy=Math.sqrt(sy/k);gaze.err=Math.hypot(sx,sy);gaze.ex=clamp(sx,8,24);gaze.ey=clamp(sy,8,24);
   gaze.model=fit(cal.S);gaze.bx=gaze.by=0;gaze.hist=[];gaze.shut=false;neutral={x:tgt[0],y:tgt[1]};
   const cm=(gaze.err/10).toFixed(1).replace('.',','),n=cal.peaks.length;
-  const txt=n<3?'Não peguei bem as suas piscadas. Tente com mais luz ou sem óculos.':gaze.err<14?'Está ótimo para jogar.':gaze.err<24?'Dá para jogar: a mira gruda no alvo mais próximo.':'Está impreciso. Mais luz e o celular mais perto ajudam bastante.';
+  const txt=n<3?'Não peguei bem as suas piscadas. Tente com mais luz ou sem óculos.':gaze.err<8?'Está ótimo para jogar.':gaze.err<16?'Dá para jogar, mas calibrar de novo pode melhorar a mira.':'Está impreciso. Mais luz e o celular mais perto ajudam bastante.';
   panel(`Erro do olhar: ${cm}\u00a0cm`,txt,'Jogar',start);$('calB2').hidden=false;
 }
 
 /* ---------- Partida ---------- */
-const ROUND=60, st={play:false,score:0,time:0,combo:0,shots:0,hits:0,next:.6,lock:null,errs:[]};
+const ROUND=60, st={play:false,score:0,time:0,combo:0,shots:0,hits:0,next:.6,errs:[]};
 let best=0;try{best=+localStorage.getItem('janela3d-olhar')||0}catch{}
-const clearTargets=()=>{targets.forEach(drop);targets=[];st.lock=null};
-function start(){wake();$('calib').hidden=true;$('calB2').hidden=true;$('over').hidden=true;$('intro').hidden=true;$('hud').hidden=false;clearTargets();Object.assign(st,{play:true,score:0,time:0,combo:0,shots:0,hits:0,next:.8,errs:[]});hud();say(mode==='touch'?'Toque nos alvos':'Olhe para o alvo e pisque')}
+const clearTargets=()=>{targets.forEach(drop);targets=[];aims=[]};
+function start(){wake();$('calib').hidden=true;$('calB2').hidden=true;$('over').hidden=true;$('intro').hidden=true;$('hud').hidden=false;clearTargets();Object.assign(st,{play:true,score:0,time:0,combo:0,shots:0,hits:0,next:.8,errs:[]});hud();say(mode==='touch'?'Toque nos alvos':'Ponha a mira no alvo e pisque')}
 function hud(){$('count').textContent=st.score.toLocaleString('pt-BR')+(st.combo>1?`  ×${Math.min(5,st.combo)}`:'');$('bar').style.transform=`scaleX(${Math.max(0,1-st.time/ROUND)})`}
 function finish(){st.play=false;clearTargets();const rec=st.score>best;if(rec){best=st.score;try{localStorage.setItem('janela3d-olhar',best)}catch{}}
   $('final').textContent=`${st.score.toLocaleString('pt-BR')} pontos. ${rec?'Novo recorde!':'Recorde: '+best.toLocaleString('pt-BR')+'.'} Você acertou ${st.hits} de ${st.shots} tiros.`;$('recal').hidden=mode!=='cam';$('over').hidden=false}
-function shootAt(p,free){
-  st.shots++;const t=nearest(p,free);beep('square',700,120,.12,.07);
+function shootAt(p){
+  st.shots++;const t=under(p);beep('square',700,120,.12,.07);mark(p);
   if(!t){st.combo=0;hud();return}
   t.hit=.001;burst(t.g.position,t.type==='bomba'?50:22);navigator.vibrate?.(25);
   if(t.type==='bomba'){st.score=Math.max(0,st.score-300);st.combo=0;beep('sawtooth',160,25,.6,.18);$('flash').animate([{opacity:.6},{opacity:0}],500);say('Piscou olhando para a bomba!',1500)}
-  else{st.hits++;st.combo++;st.score+=(t.type==='ouro'?300:100)*Math.min(5,st.combo);beep('sine',620+st.combo*60,1400,.2,.12);
-    // cada acerto diz onde o olho estava de verdade: corrige o desvio aos poucos
-    if(mode==='cam'){const [a,b]=onScreen(t),dx=a-p[0],dy=b-p[1];gaze.bx=clamp(gaze.bx+dx*.25,-25,25);gaze.by=clamp(gaze.by+dy*.25,-35,35);gaze.hist=[]}}
+  else{st.hits++;st.combo++;st.score+=(t.type==='ouro'?300:100)*Math.min(5,st.combo);beep('sine',620+st.combo*60,1400,.2,.12);}
   hud();
 }
-function fire(now){shootAt(look(now,90,280))}
+// o tiro sai de onde a mira estava logo antes de a pálpebra começar a fechar
+function fire(now){const a=aims.filter(q=>now-q.t>=90).pop()||aims[0];if(a)shootAt(a.p)}
+function mark(p){const k=document.createElement('i');k.className='mark';k.style.left=innerWidth/2+p[0]/MM+'px';k.style.top=innerHeight/2-p[1]/MM+'px';document.body.append(k);k.animate([{opacity:1,transform:'scale(1.8)'},{opacity:1,transform:'scale(1)',offset:.15},{opacity:0,transform:'scale(1)'}],1100).onfinish=()=>k.remove()}
 function spawn(){
   const e=st.time,max=e<12?1:e<32?2:3;if(targets.filter(t=>!t.hit&&!t.leaving).length>=max)return;
   const live=targets.filter(t=>!t.hit),far=s=>Math.min(9,...live.map(t=>{const k=Z0/(Z0-s.z),q=Z0/(Z0-t.s.z);return Math.hypot((s.x*k-t.s.x*q)/gaze.ex,(s.y*k-t.s.y*q)/gaze.ey)}));
@@ -268,8 +271,8 @@ function world(t,dt){
     if(a.hit){a.hit+=dt;a.g.rotation.x=-Math.min(1.7,a.hit*9);if(a.hit>.32){drop(a);continue}}
     a.g.position.y=s.y-s.r*3.2*(1-up+(a.out||0)/.3);a.g.rotation.z=Math.sin(t*3+s.x)*.06}
   targets=targets.filter(a=>!a.gone);
-  if(st.play&&mode==='cam'&&gaze.model&&!paused){const p=look(now);if(!gaze.shut)st.lock=nearest(p);const h=$('halo');h.hidden=!cfg.halo;h.style.transform=`translate(${innerWidth/2+p[0]/MM}px,${innerHeight/2-p[1]/MM}px)`} else {st.lock=null;$('halo').hidden=true}
-  lockRing.visible=!!st.lock&&!st.lock.gone&&!st.lock.hit;if(lockRing.visible){lockRing.position.copy(st.lock.g.position);lockRing.position.z+=3;lockRing.scale.setScalar(st.lock.s.r*(1.22+Math.sin(t*9)*.05));lockRing.material.color.set(st.lock.type==='bomba'?'#ff5a2a':'#ffffff')}
+  const aiming=st.play&&mode==='cam'&&gaze.model&&!paused&&gaze.hist.length;$('halo').hidden=!aiming||!cfg.mira;
+  if(aiming&&!gaze.shut){const p=look(now),l=aims.at(-1)?.p||p,k=1-Math.exp(-dt*14),q=[l[0]+(p[0]-l[0])*k,l[1]+(p[1]-l[1])*k];aims.push({t:now,p:q});while(now-aims[0].t>600)aims.shift();$('halo').style.transform=`translate(${innerWidth/2+q[0]/MM}px,${innerHeight/2-q[1]/MM}px)`}
   bulbs.forEach((b,i)=>b.material.emissiveIntensity=(Math.floor(t*3)+i)%3?.35:1.1);
   shards.userData.list.forEach((s,i)=>{if(s.t>0){s.t-=dt;s.v.y-=170*dt;s.p.addScaledVector(s.v,dt);M4.compose(s.p,Q.setFromEuler(E.set(t*8+i,t*6,0)),SC.setScalar(Math.max(.001,Math.min(1,s.t*2.5)*s.s)))}else M4.makeScale(0,0,0);shards.setMatrixAt(i,M4)});shards.instanceMatrix.needsUpdate=true;
 }
@@ -369,8 +372,8 @@ $('retry').onclick=start;$('recal').onclick=$('calB2').onclick=()=>{$('calB2').h
 $('finger').onclick=()=>{play('touch');tgt[0]=tgt[1]=0;tgt[2]=Z0};
 const sheet=o=>{$('sheet').hidden=!o;$('gear').setAttribute('aria-expanded',o)};
 $('gear').onclick=()=>sheet($('sheet').hidden); $('close').onclick=()=>sheet(false);
-const sync=()=>{$('gain').value=cfg.gain;$('gainV').textContent=(+cfg.gain).toFixed(1).replace('.',',')+'×';for(const [i,k] of [['dark','dark'],['halob','halo'],['sound','sound']])$(i).setAttribute('aria-pressed',cfg[k])};
-$('halob').onclick=()=>{cfg.halo=!cfg.halo;sync();save()};
+const sync=()=>{$('gain').value=cfg.gain;$('gainV').textContent=(+cfg.gain).toFixed(1).replace('.',',')+'×';for(const [i,k] of [['dark','dark'],['halob','mira'],['sound','sound']])$(i).setAttribute('aria-pressed',cfg[k])};
+$('halob').onclick=()=>{cfg.mira=!cfg.mira;sync();save()};
 $('sound').onclick=()=>{cfg.sound=!cfg.sound;sync();save()};
 $('gain').oninput=e=>{cfg.gain=+e.target.value;sync();save()};
 $('cal').onclick=()=>mode==='cam'?openCal():say('A calibração precisa da câmera');
@@ -382,7 +385,7 @@ if(!document.documentElement.requestFullscreen) $('full').hidden=true;
 $('full').onclick=()=>{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{})};
 $('again').onclick=()=>{sheet(false);start()};
 
-$('gl').onpointerdown=e=>{ if(mode==='touch'&&st.play){const x=(e.clientX-innerWidth/2)*MM,y=(innerHeight/2-e.clientY)*MM;const o=[gaze.ex,gaze.ey];gaze.ex=gaze.ey=7;shootAt([x,y]);[gaze.ex,gaze.ey]=o} };
+$('gl').onpointerdown=e=>{ if(mode==='touch'&&st.play){const x=(e.clientX-innerWidth/2)*MM,y=(innerHeight/2-e.clientY)*MM;shootAt([x,y])} };
 let rz; addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{const o=W>H;build();if(o!==W>H&&mode==='cam')openCal()},120)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mode==='cam'){vid.play().catch(()=>{});navigator.wakeLock?.request('screen').catch(()=>{})}});
 
