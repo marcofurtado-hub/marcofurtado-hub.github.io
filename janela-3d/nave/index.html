@@ -50,9 +50,9 @@ small{font-size:14px;color:#c3cbff}
 <section id="over" hidden><h2>Fim de voo</h2><p id="final"></p><button id="retry" class="main">Voar de novo</button></section>
 <section id="intro"><div>
   <h1>Rasante 3D</h1>
-  <p id="msg">Arraste para pilotar; a nave atira sozinha e trava no alvo. Toque duas vezes para girar e rebater tiros. Mova a cabeça para olhar em volta.</p>
-  <button id="go" class="main">Ativar câmera</button>
-  <button id="finger">Testar com o dedo</button>
+  <p id="msg">Mova a cabeça e a nave vai junto, sem usar as mãos. O tiro é automático. Incline a cabeça para o lado, ou toque duas vezes, para girar e rebater tiros.</p>
+  <button id="go" class="main">Pilotar com a cabeça</button>
+  <button id="finger">Pilotar com o dedo</button>
   <small>A imagem da câmera é processada no aparelho e não é enviada nem gravada.</small>
 </div></section>
 
@@ -66,13 +66,15 @@ input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--coral)}
 <section id="sheet" hidden><div>
   <label><b>Intensidade <span id="gainV"></span></b><input id="gain" type="range" min="0.5" max="3" step="0.1"></label>
   <label><b>Suavização <span id="smV"></span></b><input id="smooth" type="range" min="0" max="10" step="1"></label>
+  <label><b>Sensibilidade da cabeça <span id="sensV"></span></b><input id="sens" type="range" min="0.5" max="2" step="0.1"></label>
+  <label><b>Lente <span id="lensV"></span></b><input id="lens" type="range" min="24" max="100" step="1"></label>
   <div>Cenário</div>
   <div class="row" id="worlds"><button data-w="0">Costa Solar</button><button data-w="1">Caverna de Cristal</button></div>
   <div>Pilotar com</div>
   <div class="row" id="pilot"><button data-p="0">O dedo</button><button data-p="1">A cabeça</button></div>
   <div>Ponto de vista</div>
   <div class="row" id="eyes"><button data-e="m">Os dois olhos</button><button data-e="l">Só o esquerdo</button><button data-e="r">Só o direito</button></div>
-  <small id="dist">Para calibrar: celular a 30 cm do rosto, olhe reto para o centro da tela e toque em Calibrar.</small>
+  <small id="dist">O jogo centraliza sozinho no começo e ao fechar os Ajustes: é só olhar reto. Para medir a distância, celular a 30 cm e toque em Calibrar.</small>
   <div class="row"><button id="cal">Calibrar</button><button id="showcam" aria-pressed="false">Ver câmera</button><button id="full">Tela cheia</button></div>
   <div class="row"><button id="dark" aria-pressed="false">Modo escuro (a tela ilumina o rosto)</button></div>
   <div class="row"><button id="sound" aria-pressed="true">Som</button><button id="again">Recomeçar</button><button id="close" class="main">Fechar</button></div>
@@ -99,8 +101,9 @@ const MM = PHONE ? 0.166 : 0.26;   // mm por px de CSS (aproximação)
 
 const $ = id => document.getElementById(id);
 const clamp = (v,a,b) => Math.min(b, Math.max(a, v));
-const cfg = {gain:1.3, smooth:4, eye:'m', focal:0.74, bx:0, by:0, dark:false, head:false, sound:true, world:0};
+const cfg = {gain:1.3, smooth:4, eye:'m', focal:0.74, bx:0, by:0, dark:false, head:false, sound:true, world:0, lens:50, sens:1};
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('janela3d') || '{}')); } catch {}
+if(!cfg.v){cfg.v=2;cfg.head=true} // a cabeça passou a ser o controle principal
 const save = () => { try { localStorage.setItem('janela3d', JSON.stringify(cfg)); } catch {} };
 
 /* ---------- Cena: 1 unidade = 1 mm, a tela fica no plano z = 0 ---------- */
@@ -119,6 +122,9 @@ sun.castShadow = true; sun.shadow.mapSize.set(1024,1024); sun.shadow.bias = -0.0
 scene.add(sun, sun.target);
 
 let W=65, H=140, room=null, front=null, U=10, V=420;
+/* Lente: distância do olho virtual que dá o mesmo ângulo de visão (na diagonal) de uma lente
+   full-frame de cfg.lens mm. O filme tem 43,27 mm de diagonal; 50 mm = 46,8 graus. */
+let LZ=180; const setLens=()=>{LZ=Math.hypot(W,H)*cfg.lens/43.27};
 const SZ=-45, FAR=-1700;                       // profundidade da nave e do horizonte, em mm
 const INK='#16205c', PINK='#ff4f7b', BLUE='#2a5bff', SKY='#ffd045';
 const rnd=(a,b)=>a+Math.random()*(b-a), pickOne=a=>a[Math.random()*a.length|0];
@@ -164,20 +170,20 @@ function groundTex(){ const c=document.createElement('canvas');c.width=c.height=
   g.fillStyle='#fff';for(const x of [64,192])g.fillRect(x-5,20,10,88); const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t }
 function build(){
   if(room){ scene.remove(room); room.traverse(o=>{if(o.geometry&&!o.geometry.userData.keep)o.geometry.dispose()}); }
-  W=innerWidth*MM; H=innerHeight*MM; const m=Math.min(W,H); U=.18*m;
+  W=innerWidth*MM; H=innerHeight*MM; const m=Math.min(W,H); U=.18*m; setLens();
   room=new THREE.Group(); scene.add(room); enemies=[];solids=[];rings=[];decor=[];st.boss=null;
   const add=(g,mat,x=0,y=0,z=0)=>{const k=new THREE.Mesh(g,mat);k.position.set(x,y,z);room.add(k);return k};
   const th=THEMES[cfg.world%THEMES.length]; scene.background.set(th.sky); scene.fog.color.set(th.sky); [scene.fog.near,scene.fog.far]=th.fog; hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity=th.hemi[2];
   const bg=(g,c,x,y,z)=>add(g,new THREE.MeshBasicMaterial({color:c,fog:false}),x,y,z);
 
   // céu: planeta com anel e serras, bem longe
-  const far=(Z0-FAR)/Z0; // quanto o campo de visão abre lá no fundo
+  const far=(LZ-FAR)/LZ; // quanto o campo de visão abre lá no fundo
   if(!th.cave){
   bg(new THREE.CircleGeometry(m*.27*far,64),'#fff6cf',W*.14*far,H*.2*far,FAR-150);
   const r=bg(new THREE.TorusGeometry(m*.4*far,m*.012*far,6,80),PINK,W*.14*far,H*.2*far,FAR-120); r.rotation.set(1.25,.35,0);
   for(const [col,z,h,n,sd] of [['#ff9d5c',FAR-60,.13,9,1],['#ff7a5e',FAR+60,.075,13,5]]){ const s=new THREE.Shape(),w=W*far*3.2; s.moveTo(-w/2,-H*.5);
     for(let i=0;i<=n;i++)s.lineTo(-w/2+w*i/n,-H*.5+(H*.5+H*far*h*(i%2?1:.25)*(1+.5*Math.sin(i*sd*2.3)))); s.lineTo(w/2,-H*.5); bg(new THREE.ShapeGeometry(s),col,0,0,z) }
-  ground=add(new THREE.PlaneGeometry(W*24,2100),new THREE.MeshLambertMaterial({map:groundTex()}),0,-H*.5,FAR+950); ground.rotation.x=-Math.PI/2; ground.material.map.repeat.set(12,2100/(W*2));
+  ground=add(new THREE.PlaneGeometry(W*48,2100),new THREE.MeshLambertMaterial({map:groundTex()}),0,-H*.5,FAR+950); ground.rotation.x=-Math.PI/2; ground.material.map.repeat.set(24,2100/(W*2));
   } else { ground=null; cave(add,bg); }
 
   // moldura no plano do vidro
@@ -196,13 +202,13 @@ function build(){
   shards=pool(new THREE.TetrahedronGeometry(U*.24),new THREE.MeshBasicMaterial({color:'#ffffff',fog:false}),220);
   shards.userData.list.forEach((_,i)=>shards.setColorAt(i,new THREE.Color(pickOne(['#ffffff',PINK,'#fff2a8',INK]))));
 
-  if(!th.cave)for(let i=0;i<26;i++){ const k=add(i%3?new THREE.ConeGeometry(1,1,4):new THREE.BoxGeometry(1,1,1),lamb({color:i%3?pickOne([PINK,'#ff86a4','#ffffff']):pickOne(['#ffffff',INK])})); decor.push(k); place(k,FAR+i*(1700/26)); }
-  if(!th.cave)for(let i=0;i<7;i++){ const k=add(new THREE.BoxGeometry(rnd(30,70),rnd(4,8),rnd(20,40)),lamb({color:'#ffffff'}),rnd(-1,1)*W*1.6,rnd(.55,1.3)*H,FAR+i*240); k.userData.cloud=true; decor.push(k); }
+  if(!th.cave)for(let i=0;i<40;i++){ const k=add(i%3?new THREE.ConeGeometry(1,1,4):new THREE.BoxGeometry(1,1,1),lamb({color:i%3?pickOne([PINK,'#ff86a4','#ffffff']):pickOne(['#ffffff',INK])})); decor.push(k); place(k,FAR+i*(1700/40)); }
+  if(!th.cave)for(let i=0;i<11;i++){ const k=add(new THREE.BoxGeometry(rnd(30,70),rnd(4,8),rnd(20,40)),lamb({color:'#ffffff'}),rnd(-1,1)*W*3,rnd(.6,2.2)*H,FAR+i*155); k.userData.cloud=true; decor.push(k); }
   sun.castShadow=false; sun.position.set(-60,120,90); sun.target.position.set(0,0,-60);
   renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight,false); hud();
 }
 // caverna: anéis de rocha com vão irregular; cada um tapa a visão por fora e cria camadas de profundidade
-const RIBS=11, GAP=165, GLASS=[new THREE.Plane(new THREE.Vector3(0,0,-1),-1)]; renderer.localClippingEnabled=true; // a rocha é cortada no vidro
+const RIBS=11, GAP=165, GLASS=[new THREE.Plane(new THREE.Vector3(0,0,-1),-17)]; renderer.localClippingEnabled=true; // a rocha é cortada no vidro
 function cave(add,bg){
   bg(new THREE.CircleGeometry(W*2.6,48),'#e9fff2',0,0,FAR-260); bg(new THREE.CircleGeometry(W*1.7,48),'#ffd08a',0,0,FAR-250);
   const cols=['#1c9aa0','#147f8d','#2bb5ac'];
@@ -216,7 +222,7 @@ function cave(add,bg){
   }
 }
 function travel(){ const v=ship.visible; build(); ship.visible=v; st.next=1.5; $('flash').animate([{opacity:1,background:'#fff'},{opacity:0,background:'#fff'}],700); if(mode!=='auto')say(THEMES[cfg.world].name); sync() }
-function place(k,z){ if(k.userData.cloud){k.position.set(rnd(-1,1)*W*1.6,rnd(.55,1.3)*H,z);return} const w=rnd(.25,.6)*W,h=rnd(.2,.95)*H*(Math.random()<.3?1.2:.6); k.scale.set(w,h,w); k.position.set((Math.random()<.5?-1:1)*rnd(.95,3)*W,-H*.5+h/2,z); k.rotation.y=k.geometry.type==='ConeGeometry'?Math.PI/4:0 }
+function place(k,z){ if(k.userData.cloud){k.position.set(rnd(-1,1)*W*3,rnd(.6,2.2)*H,z);return} const w=rnd(.25,.6)*W,h=rnd(.2,.95)*H*(Math.random()<.3?1.2:.6); k.scale.set(w,h,w); k.position.set((Math.random()<.5?-1:1)*rnd(.95,5.5)*W,-H*.5+h/2,z); k.rotation.y=k.geometry.type==='ConeGeometry'?Math.PI/4:0 }
 
 /* ---------- Som sintetizado ---------- */
 let AC=null; const wake=()=>{try{AC??=new (window.AudioContext||webkitAudioContext)();AC.resume()}catch{}};
@@ -242,7 +248,7 @@ function spawn(){
   const z=FAR+250, lvl=Math.min(1,st.time/120), kind=pickOne(['vee','vee','swoop','slalom','gate','rings','snake']);
   if(kind==='vee'){const x=lx()*.6,y=ly();for(let i=-1-(lvl>.5);i<=1+(lvl>.5);i++)foe('dart',x+i*.17*W,y+Math.abs(i)*.03*H,z-Math.abs(i)*50)}
   if(kind==='snake'){const y=ly();for(let i=0;i<5;i++)foe('dart',0,y,z-i*80,{snake:true,ph:i*.6})}
-  if(kind==='swoop')for(const s of [-1,1])foe('swoop',s*.24*W,ly(),110+(s>0?60:0),{out:true});
+  if(kind==='swoop')for(const s of [-1,1])foe('swoop',s*.24*W,ly(),60+(s>0?35:0),{out:true});
   if(kind==='slalom')for(let i=0;i<4;i++){const s=i%2?1:-1;pillar(s*.24*W,z-i*230,.26*W,rnd(.05,.4)*H)}
   if(kind==='gate'){const y=rnd(-.1,.2)*H;pillar(-.36*W,z,.16*W,y+.18*H);pillar(.36*W,z,.16*W,y+.18*H);const k=new THREE.Mesh(new THREE.BoxGeometry(.9*W,.05*H,.16*W),lamb({color:INK}));k.position.set(0,y+.2*H,z);room.add(k);solids.push({k,beam:true,w:.9*W,h:.05*H});ring(0,y,z)}
   if(kind==='rings'){const x=lx(),y=ly();for(let i=0;i<4;i++)ring(x+Math.sin(i*.9)*.16*W,y+Math.cos(i*.9)*.08*H,z-i*130)}
@@ -252,10 +258,18 @@ function shoot(from,speed,sx=0,sy=0){ const s=take(shots);if(!s)return;s.on=true
 
 function world(t,dt){
   if(!$('sheet').hidden)dt=0;                       // Ajustes abertos = pausa
-  const auto=mode==='auto', X=.4*W, Y0=-.36*H, Y1=.38*H;
+  const auto=mode==='auto', X=(mode==='cam'&&cfg.head?.3:.34)*W, Y0=-.36*H, Y1=.38*H;
   st.time+=dt; V=420+Math.min(160,st.time*1.2);
   if(auto){st.tx=Math.sin(t*.8)*.26*W;st.ty=Math.sin(t*.55)*.14*H+.14*H}
-  else if(mode==='cam'&&cfg.head){st.tx=(tgt[0]-st.nx)*.42;st.ty=(tgt[1]-st.ny)*.6}
+  else if(mode==='cam'){
+    // desvio da cabeça em relação à posição neutra: ~4,5 cm para o lado leva a nave à borda
+    const ax=tgt[0]/tgt[2]*Z0, ay=tgt[1]/tgt[2]*Z0;
+    if(st.wait>0){ // centralizando: média de 1 s olhando reto
+      st.tx=st.ty=0; st.safe=1.5;
+      if(performance.now()-lastSeen<300&&everSeen&&dt){st.wait-=dt;st.sx+=ax;st.sy+=ay;st.sz+=tgt[2];st.sr+=tiltNow;st.sn++;
+        if(st.wait<=0){st.wait=0;st.nx=st.sx/st.sn;st.ny=st.sy/st.sn;st.nz=st.sz/st.sn;st.nr=st.sr/st.sn;say(cfg.head?'Pronto! Incline para o lado para girar':'Pronto! Arraste para pilotar',2600)}}
+    } else if(cfg.head){ st.tx=(ax-st.nx)*X/45*cfg.sens; st.ty=(ay-st.ny)*Y1/50*cfg.sens;
+      const q=Math.abs(tiltNow-st.nr); st.cool=Math.max(0,(st.cool||0)-dt); if(q>25&&!st.tilted&&!st.cool){st.tilted=true;st.cool=1.2;roll()} if(q<15)st.tilted=false } }
   st.tx=clamp(st.tx,-X,X);st.ty=clamp(st.ty,Y0,Y1);
   const k=1-Math.exp(-dt*11),ox=st.x,oy=st.y; st.x+=(st.tx-st.x)*k;st.y+=(st.ty-st.y)*k;
   if(dt){st.vx+=((st.x-ox)/dt-st.vx)*.2;st.vy+=((st.y-oy)/dt-st.vy)*.2}
@@ -270,7 +284,7 @@ function world(t,dt){
   if(st.warp>0){st.warp-=dt;if(st.warp<=0){cfg.world=(cfg.world+1)%THEMES.length;save();travel()}}
 
   // mira: trava no inimigo mais alinhado à frente da nave
-  st.lock=null; let bl=.36*W; for(const e of enemies){const p=e.k.position;if(p.z>SZ-70||p.z<-1250)continue;const l=Math.hypot(p.x-st.x,p.y-st.y)-e.r*.6;if(l<bl){bl=l;st.lock=e}}
+  st.lock=null; let bl=(cfg.head?.5:.36)*W; for(const e of enemies){const p=e.k.position;if(p.z>SZ-70||p.z<-1250)continue;const l=Math.hypot(p.x-st.x,p.y-st.y)-e.r*.6;if(l<bl){bl=l;st.lock=e}}
   const L=st.lock?.k.position, a2=L||tmp.set(st.x+st.vx*.12,st.y+st.vy*.12,SZ-420);
   aim2.position.lerp(a2,dt?1-Math.exp(-dt*18):0); aim1.position.lerpVectors(ship.position,aim2.position,.4); for(const a of [aim1,aim2]){a.visible=!st.dead;a.material.color.set(L?'#e0003c':INK)} aim2.scale.setScalar(1+(-aim2.position.z)/900);
   st.fire-=dt; if(st.fire<=0&&!st.dead&&dt){st.fire=.15;for(const s of [-1,1]){const l=take(lasers);if(l){l.on=true;l.e=st.lock;l.p.set(st.x+s*U*.72*Math.cos(ship.rotation.z),st.y+s*U*.72*Math.sin(ship.rotation.z),SZ-U);l.v.copy(aim2.position).sub(l.p).normalize().multiplyScalar(1500)}}snd.laser()}
@@ -326,7 +340,8 @@ class OneEuro { // filtro: firme parado, rápido em movimento
   }
 }
 const filt=[new OneEuro(1.6,.02),new OneEuro(1.6,.02),new OneEuro(.7,.008)];
-const tgt=[0,0,Z0]; let mode='auto', lastSeen=0, lastDet=0, lastVT=-1, startT=0, lm=null, delegate='GPU', modelBuf=null, vision=null, fset=null, busy=false, raw=null, everSeen=false;
+const tgt=[0,0,Z0]; let mode='auto', lastSeen=0, lastDet=0, lastVT=-1, startT=0, lm=null, delegate='GPU', modelBuf=null, vision=null, fset=null, busy=false, raw=null, everSeen=false, tiltNow=0; // tiltNow: inclinação da linha dos olhos, em graus
+
 const vid=$('vid');
 
 function measure(L) {
@@ -350,7 +365,7 @@ function detect(now) {
     if(now-lastSeen>600) filt.forEach(f=>{f.x=null;f.dx=0});
     const dt=clamp((now-lastDet)/1000,.008,.2), m=measure(L), sc=Math.pow(2,(4-cfg.smooth)/2);
     for(let i=0;i<3;i++) tgt[i]=filt[i].step(m[i],dt,sc);
-    if(st.wait){st.nx=tgt[0];st.ny=tgt[1];st.wait=false}
+    tiltNow+=(Math.atan2((L[473].y-L[468].y)*vid.videoHeight,(L[473].x-L[468].x)*vid.videoWidth)*57.3-tiltNow)*.5;
     lastSeen=lastDet=now;
   } else if(!everSeen && delegate==='GPU' && now-startT>5000){ delegate='CPU'; busy=true; load().finally(()=>{busy=false;startT=performance.now()}); }
   if(!$('prev').hidden) preview(L);
@@ -381,7 +396,7 @@ async function startCam(){
     vid.srcObject=stream; await vid.play();
     b.textContent='Carregando o rastreador (cerca de 18 MB)';
     await load();
-    startT=lastSeen=performance.now(); play('cam'); say(cfg.head?'Mova a cabeça para pilotar':'Arraste para pilotar. Dois toques: giro');
+    startT=lastSeen=performance.now(); play('cam'); cfg.head||say('Arraste para pilotar. Dois toques: giro');
     navigator.wakeLock?.request('screen').catch(()=>{});
   }catch(e){
     console.warn(e); stream?.getTracks().forEach(t=>t.stop());
@@ -396,14 +411,17 @@ async function startCam(){
 /* ---------- Interface e toque ---------- */
 let toastT; const say=(t,ms=3200)=>{const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>e.style.opacity=0,ms)};
 function play(m){mode=m;$('intro').hidden=true;$('hud').hidden=false;reset();neutral()}
-function neutral(){st.nx=tgt[0];st.ny=tgt[1];st.wait=mode==='cam'}
+function neutral(){st.nx=st.ny=st.nr=st.sx=st.sy=st.sz=st.sr=st.sn=0;st.nz=Z0;st.wait=mode==='cam'?1:0;if(st.wait)say('Olhe reto para a tela: centralizando')}
 $('go').onclick=()=>{wake();startCam()};
 $('retry').onclick=()=>{reset();neutral()};
 $('finger').onclick=()=>{wake();play('touch');tgt[0]=tgt[1]=0;tgt[2]=Z0;say('Arraste para pilotar. Dois toques: giro')};
-const sheet=o=>{$('sheet').hidden=!o;$('gear').setAttribute('aria-expanded',o)};
+const sheet=o=>{if(!o&&!$('sheet').hidden&&mode==='cam')neutral();$('sheet').hidden=!o;$('gear').setAttribute('aria-expanded',o)};
 $('gear').onclick=()=>sheet($('sheet').hidden); $('close').onclick=()=>sheet(false);
-const sync=()=>{$('gain').value=cfg.gain;$('smooth').value=cfg.smooth;$('gainV').textContent=(+cfg.gain).toFixed(1).replace('.',',')+'×';$('smV').textContent=cfg.smooth;
+const sync=()=>{$('lens').value=cfg.lens;$('lensV').textContent=cfg.lens+' mm';$('sens').value=cfg.sens;$('sensV').textContent=(+cfg.sens).toFixed(1).replace('.',',')+'×';$('gain').value=cfg.gain;$('smooth').value=cfg.smooth;$('gainV').textContent=(+cfg.gain).toFixed(1).replace('.',',')+'×';$('smV').textContent=cfg.smooth;
   for(const b of $('eyes').children)b.setAttribute('aria-pressed',b.dataset.e===cfg.eye);$('dark').setAttribute('aria-pressed',cfg.dark);$('sound').setAttribute('aria-pressed',cfg.sound);for(const b of $('worlds').children)b.setAttribute('aria-pressed',+b.dataset.w===cfg.world);for(const b of $('pilot').children)b.setAttribute('aria-pressed',(b.dataset.p==='1')===cfg.head)};
+$('sens').oninput=e=>{cfg.sens=+e.target.value;sync();save()};
+$('lens').oninput=e=>{cfg.lens=+e.target.value;setLens();sync();save()};
+$('lens').onchange=()=>{const v=ship.visible;build();ship.visible=v};
 $('worlds').onclick=e=>{const v=e.target.dataset.w;if(v&&+v!==cfg.world){cfg.world=+v;save();travel()}};
 $('sound').onclick=()=>{cfg.sound=!cfg.sound;sync();save()};
 $('pilot').onclick=e=>{const v=e.target.dataset.p;if(v){if(v==='1'&&mode!=='cam')return say('Pilotar com a cabeça precisa da câmera');cfg.head=v==='1';sync();save();neutral();st.tx=st.ty=0}};
@@ -415,7 +433,7 @@ $('cal').onclick=()=>{
   const old=cfg.focal; cfg.focal=clamp(300*raw.px/IPD/raw.max,.4,1.6);
   // refaz os ângulos com a nova distância e zera o centro
   const r=old/cfg.focal, L=[]; L[468]=raw.a; L[473]=raw.b; measure(L); cfg.bx=raw.tx; cfg.by=raw.ty;
-  filt.forEach(f=>f.x=null); save(); st.nx=st.ny=0; say('Calibrado');
+  filt.forEach(f=>f.x=null); save(); say('Calibrado');
 };
 // menos quadros por segundo deixam a câmera expor por mais tempo e enxergar melhor no escuro
 const rate=()=>vid.srcObject?.getVideoTracks()[0]?.applyConstraints({width:{ideal:640},height:{ideal:480},frameRate:{ideal:cfg.dark?20:60}}).catch(()=>{});
@@ -442,14 +460,19 @@ function frame(now){
   if(mode==='cam'){ detect(performance.now()); if(now-lastSeen>1800&&now-warnT>5000){warnT=now;say('Não estou vendo seu rosto. Tente mais luz, ou ligue o Modo escuro em Ajustes.')} }
   if(mode==='auto'){tgt[0]=Math.sin(t*.7)*85;tgt[1]=Math.sin(t*.45)*45-55;tgt[2]=Z0}
   const ahead=mode==='cam'?clamp((now-lastDet)/1000+LEAD,0,.1)*(now-lastDet<150?1:0):0, k=1-Math.exp(-dt*(mode==='cam'?32:12));
-  const z=clamp(tgt[2]+filt[2].dx*ahead*.3,120,900), g=mode==='cam'?cfg.gain:1, lim=z*1.3;
-  eye.x+=(clamp((tgt[0]+(ahead&&filt[0].dx*ahead))*g,-lim,lim)-eye.x)*k;
-  eye.y+=(clamp((tgt[1]+(ahead&&filt[1].dx*ahead))*g,-lim,lim)-eye.y)*k;
-  eye.z+=(z-eye.z)*k;
+  // olho virtual: mesmo ângulo da cabeça real, à distância que dá a lente escolhida
+  let ex=tgt[0], ey=tgt[1], z=LZ;
+  if(mode==='cam'){
+    if(st.wait>0) ex=ey=0; else {
+      ex=((tgt[0]+filt[0].dx*ahead)/tgt[2]*Z0-st.nx)*cfg.gain; ey=((tgt[1]+filt[1].dx*ahead)/tgt[2]*Z0-st.ny)*cfg.gain; z=LZ*clamp(tgt[2]/st.nz,.8,1.3); }
+  }
+  // limite suave: perto do centro segue a cabeça 1:1, nas pontas segura o horizonte e a nave dentro da tela
+  const L=z/Z0, soft=(v,m)=>m*Math.tanh(v/m), mx=(mode==='cam'&&!cfg.head?.7:.4)*W, my=.24*H;
+  eye.x+=(soft(ex*L,mx)-eye.x)*k; eye.y+=(soft(ey*L,my)-eye.y)*k; eye.z+=(z-eye.z)*k;
   world(t,dt); aim(); renderer.render(scene,cam);
 }
 sync(); build(); requestAnimationFrame(frame);
-window.janela={THREE,eye,tgt,cfg,st,world,foe,get enemies(){return enemies},get shots(){return shots.userData.list},get mode(){return mode},get raw(){return raw}}; // para depurar no console
+window.janela={THREE,eye,tgt,cfg,st,world,foe,get LZ(){return LZ},get tilt(){return tiltNow},get enemies(){return enemies},get shots(){return shots.userData.list},get mode(){return mode},get raw(){return raw}}; // para depurar no console
 </script>
 </body>
 </html>
